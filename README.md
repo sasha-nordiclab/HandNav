@@ -4,7 +4,7 @@ Navigate the FreeCAD 3D view with one hand in front of a webcam: orbit, roll, pa
 
 HandNav has two parts: this FreeCAD workbench, and a small **hand tracker** that watches the camera with [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker). The tracker is a separate program that you install once with one command.
 
-**Platform:** macOS only. Developed and tested with FreeCAD 27.1 weekly on Apple Silicon; other versions and Intel Macs are untested.
+**Platform:** macOS only. Developed and tested with FreeCAD 27.1 weekly on Apple Silicon. The workbench also passes its checks in the stable FreeCAD 26.3 with simulated gestures; live gestures there, other versions and Intel Macs are untested.
 
 **State:** all the features below work. The gesture thresholds were set on synthetic hands and tried by very few people so far, so expect to adjust the sensitivity.
 

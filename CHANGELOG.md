@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1 (2026-12-25)
+
+- Documentation only: the workbench was checked in the stable FreeCAD 26.3 with simulated gestures. The tracker does not need to be installed again.
+
 ## 0.13.0 (2026-11-28)
 
 - Much less processor use: full frame rate only during gestures, the camera is off while FreeCAD is in the background, the preview only while the panel is visible. Run the tracker's installer again after the update.
