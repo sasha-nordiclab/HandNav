@@ -1,6 +1,6 @@
 #!/bin/zsh
 # SPDX-License-Identifier: MIT
-# For development: copy the addon into a FreeCAD user Mod folder and install the tracker (macOS).
+# For development: copy the addon into a FreeCAD user Mod folder (macOS).
 #   ./install-dev.sh                 the newest FreeCAD version that has a settings folder
 #   ./install-dev.sh /path/to/Mod    a specific Mod folder
 {
@@ -24,16 +24,17 @@ else
 fi
 DST="$MOD/HandNav"
 cd "$SRC"
-for f in package.xml LICENSE README.md CHANGELOG.md freecad/HandNav/*.py freecad/HandNav/resources/icons/*.svg \
-         tracker/{hand_tracker.py,run_tracker.command,requirements.txt,helper.c,Info.plist,VERSION,install.sh}; do
+for f in package.xml LICENSE README.md CHANGELOG.md freecad/HandNav/*.py freecad/HandNav/resources/icons/*.svg; do
   mkdir -p "$DST/${f:h}"
   cp "$f" "$DST/$f.new.$$"
   mv -f "$DST/$f.new.$$" "$DST/$f"
 done
 # files of versions before 0.9, which would be loaded as well
 rm -f "$DST"/{InitGui.py,handnav_gui.py,handnav_prefs.py,handnav.svg,preferences-handnav.svg}
+# before 0.14 the tracker's installer was part of the addon
+rm -f "$DST"/tracker/{hand_tracker.py,run_tracker.command,requirements.txt,helper.c,Info.plist,VERSION,install.sh}
+rmdir "$DST/tracker" 2>/dev/null || true
 echo "HandNav installed to $DST"
-zsh "$DST/tracker/install.sh"
-echo "Restart FreeCAD and choose the HandNav workbench."
+echo "Restart FreeCAD and choose the HandNav workbench. The tracker is a separate program: see README.md."
 exit 0
 }

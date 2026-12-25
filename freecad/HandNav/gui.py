@@ -19,12 +19,12 @@ from . import prefs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICONS = os.path.join(HERE, "resources", "icons")
-# The tracker is a separate program that the user installs with tracker/install.sh.
-TRACKER_DIR = os.path.expanduser("~/Library/Application Support/HandNav")
-TRACKER_VERSION = "7"   # must match tracker/VERSION
-INSTALLER = os.path.join(os.path.dirname(os.path.dirname(HERE)), "tracker", "install.sh")
-HELPER_APP = os.path.join(TRACKER_DIR, "HandNavTracker.app")
-TRACKER_LOG = os.path.join(TRACKER_DIR, "tracker.log")        # output of the windowless tracker
+# The tracker is a separate program that the user downloads and installs; it is not part of the addon.
+TRACKER_URL = "https://github.com/sasha-nordiclab/HandNav-Tracker"
+TRACKER_VERSION = "7"   # must match VERSION of HandNav-Tracker
+# in the tracker's folder
+HELPER_APP = "HandNavTracker.app"
+TRACKER_LOG = "tracker.log"        # output of the windowless tracker
 PARAMS = prefs.PARAMS
 COMMAND = "HandNav_Toggle"
 COMMANDS = [COMMAND, "HandNav_Settings"]
@@ -59,27 +59,23 @@ def _set_button(checked):
         action.blockSignals(False)
 
 
-def tracker_problem():
-    """Why the tracker cannot be started, or "" when it is installed and fits this addon."""
+def tracker_problem(folder):
+    """Why the tracker in `folder` cannot be started, or "" when it is there and fits this addon."""
     if sys.platform != "darwin":
         return "HandNav works on macOS only."
-    if not os.access(os.path.join(TRACKER_DIR, ".venv", "bin", "python"), os.X_OK):
-        return "The HandNav tracker is not installed."
+    if not os.access(os.path.join(folder, ".venv", "bin", "python"), os.X_OK):
+        return "The HandNav tracker was not found in\n%s" % folder.replace(os.path.expanduser("~"), "~", 1)
     try:
-        with open(os.path.join(TRACKER_DIR, "VERSION")) as f:
+        with open(os.path.join(folder, "VERSION")) as f:
             version = f.read().strip()
     except OSError:
         version = ""
     return "" if version == TRACKER_VERSION else "The installed HandNav tracker does not fit this version."
 
 
-def install_command():
-    return "zsh " + shlex.quote(INSTALLER)
-
-
-def _secret():
+def _secret(folder):
     """Shared secret of addon and tracker, readable by this user only; made on first use."""
-    path = os.path.join(TRACKER_DIR, "secret")
+    path = os.path.join(folder, "secret")
     try:
         with open(path) as f:
             token = f.read().strip()
@@ -87,31 +83,31 @@ def _secret():
         token = ""  # nosec B105 - none yet
     if len(token) < 16:
         token = secrets.token_hex(16)
-        _write_private("secret", token + "\n")
+        _write_private(folder, "secret", token + "\n")
     return token
 
 
-def _use_terminal():
+def _use_terminal(folder):
     """Only when asked for, or when the helper app could not be built."""
     return (_p().GetBool("UseTerminal", False)
-            or not os.access(os.path.join(HELPER_APP, "Contents", "MacOS", "HandNavTracker"), os.X_OK))
+            or not os.access(os.path.join(folder, HELPER_APP, "Contents", "MacOS", "HandNavTracker"), os.X_OK))
 
 
-def _write_private(name, text):
-    path = os.path.join(TRACKER_DIR, name)
+def _write_private(folder, name, text):
+    path = os.path.join(folder, name)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(text)
     os.chmod(path, 0o600)
 
 
-def _log_tail(since, lines=2, width=160):
+def _log_tail(log, since, lines=2, width=160):
     """Last lines the windowless tracker wrote since `since` (epoch seconds), or ""."""
     try:
-        if os.path.getmtime(TRACKER_LOG) < since:
+        if os.path.getmtime(log) < since:
             return ""
-        with open(TRACKER_LOG, "rb") as f:
-            f.seek(max(0, os.path.getsize(TRACKER_LOG) - 4000))
+        with open(log, "rb") as f:
+            f.seek(max(0, os.path.getsize(log) - 4000))
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return ""
@@ -134,9 +130,10 @@ class _PreviewLabel(QtWidgets.QLabel):
 class PreviewDock(QtWidgets.QDockWidget):
     """Camera preview and tracker status, shown inside the FreeCAD window."""
 
-    def __init__(self, parent, terminal, manual):
+    def __init__(self, parent, folder, terminal, manual):
         super().__init__("HandNav", parent)
-        self._where = "its Terminal window" if terminal else TRACKER_LOG
+        self._log = os.path.join(folder, TRACKER_LOG)
+        self._where = "its Terminal window" if terminal else self._log
         self._tail = not terminal and not manual   # without a window, show what the tracker writes while it starts
         self._wall = time.time()
         self.setObjectName("HandNavDock")
@@ -185,12 +182,12 @@ class PreviewDock(QtWidgets.QDockWidget):
         body = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(body)
         layout.setContentsMargins(2, 2, 2, 2)
-        self.copy_button = QtWidgets.QPushButton("Copy the install command")
-        self.copy_button.clicked.connect(
-            lambda: QtWidgets.QApplication.clipboard().setText(install_command()))
-        self.copy_button.hide()
+        self.help_button = QtWidgets.QPushButton("Open the tracker's web page")
+        self.help_button.setToolTip(TRACKER_URL)
+        self.help_button.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(TRACKER_URL)))
+        self.help_button.hide()
         layout.addWidget(self.label, 3)
-        layout.addWidget(self.copy_button)
+        layout.addWidget(self.help_button)
         layout.addLayout(buttons)
         layout.addWidget(self.guide_area, 2)
         layout.addWidget(self.sliders_area, 2)
@@ -203,18 +200,18 @@ class PreviewDock(QtWidgets.QDockWidget):
         self._streaming = False   # preview frames have arrived
         self._last = 0.0      # time of the last packet from the tracker
         self._final = False   # the tracker said goodbye: keep its message on screen
-        self.set_text("Waiting for the tracker.\nRun run_tracker.command in\n%s" % TRACKER_DIR
+        self.set_text("Waiting for the tracker.\nRun run_tracker.command in\n%s" % folder
                       if manual else "Starting the tracker…")
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._check)
         self._timer.start(1000)
 
     def show_missing(self, problem):
-        """The tracker has to be installed by the user: say how."""
-        self.set_text(problem + "\n\nIt is a separate program. To install it, run this command in Terminal, "
-                      "then switch HandNav off and on:\n\n" + install_command(), final=True)
+        """The tracker has to be installed by the user: say where to find it."""
+        self.set_text(problem + "\n\nInstall it from its web page, or choose its folder in the settings. "
+                      "Then switch HandNav off and on.", final=True)
         self.label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        self.copy_button.show()
+        self.help_button.show()
 
     def show_section(self, name):
         """Show one section ("guide", "sliders") under the picture, or none ("")."""
@@ -254,7 +251,7 @@ class PreviewDock(QtWidgets.QDockWidget):
         if self._last and now - self._last > (2.5 if self._streaming else 60.0):
             self.set_text("No signal from the tracker.\nSwitch HandNav off and on to restart it.")
         elif not self._last:
-            tail = _log_tail(self._wall) if self._tail else ""
+            tail = _log_tail(self._log, self._wall) if self._tail else ""
             if tail:
                 self.set_text(tail)
             elif now - self._started > self._patience:
@@ -268,6 +265,7 @@ class Navigator(QtCore.QObject):
         self.sock = None
         self.dock = None
         self.port = 47800
+        self.folder = ""    # the tracker's, fixed while HandNav is on
         self.token = ""  # nosec B105 - none yet
         self._depth = None  # distance from the camera to the orbit pivot, along the view axis
         app = QtCore.QCoreApplication.instance()
@@ -301,25 +299,26 @@ class Navigator(QtCore.QObject):
         self.sock = sock
         self._depth = None
         auto = launch_tracker and p.GetBool("AutoStartTracker", True)
-        problem = tracker_problem()
+        self.folder = prefs.tracker_dir()
+        problem = tracker_problem(self.folder)
         if p.GetBool("EmbedPreview", True):
             mw = Gui.getMainWindow()
-            self.dock = PreviewDock(mw, _use_terminal(), not auto)
+            self.dock = PreviewDock(mw, self.folder, _use_terminal(self.folder), not auto)
             mw.addDockWidget(QtCore.Qt.LeftDockWidgetArea, self.dock)
             self.dock.show_section(p.GetString("PanelSection", ""))
             self.dock.visibilityChanged.connect(lambda _on: self.send_state())
         if problem:
-            App.Console.PrintWarning("HandNav: %s Run in Terminal: %s\n" % (problem, install_command()))
+            App.Console.PrintWarning("HandNav: %s See %s\n" % (problem.replace("\n", " "), TRACKER_URL))
             if self.dock is not None:
                 self.dock.show_missing(problem)
             else:
                 _status(problem)
             return True
         try:
-            self.token = _secret()
+            self.token = _secret(self.folder)
             self._write_args()
             if auto:
-                self._launch(_use_terminal())
+                self._launch(_use_terminal(self.folder))
             for ms in (3000, 8000):   # the tracker cannot hear before it is up
                 QtCore.QTimer.singleShot(ms, self.send_state)
         except OSError as e:
@@ -353,7 +352,7 @@ class Navigator(QtCore.QObject):
             args += shlex.split(p.GetString("TrackerArgs", ""))
         except ValueError as e:
             App.Console.PrintWarning("HandNav: ignoring TrackerArgs (%s)\n" % e)
-        _write_private("args", "".join(a.replace("\n", " ") + "\n" for a in args))
+        _write_private(self.folder, "args", "".join(a.replace("\n", " ") + "\n" for a in args))
 
     def restart_tracker(self):
         """Start the tracker again with the current settings, keeping the panel as it is."""
@@ -363,7 +362,7 @@ class Navigator(QtCore.QObject):
         if self.dock is not None:
             self.dock.set_text("Applying the settings…")
         self._write_args()
-        self._launch(_use_terminal())
+        self._launch(_use_terminal(self.folder))
 
     def lock(self, on):
         if self.token:
@@ -418,10 +417,10 @@ class Navigator(QtCore.QObject):
         env = {k: v for k, v in os.environ.items() if k not in SCRUB_ENV}
         if terminal:
             cmd = ["/usr/bin/open"] + (["-g"] if self.dock is not None else []) + [
-                "-a", "Terminal", os.path.join(TRACKER_DIR, "run_tracker.command")]
+                "-a", "Terminal", os.path.join(self.folder, "run_tracker.command")]
         else:
             # -n: a new instance even if the previous one is still shutting down; -g: stay in the background
-            cmd = ["/usr/bin/open", "-n", "-g", HELPER_APP]
+            cmd = ["/usr/bin/open", "-n", "-g", os.path.join(self.folder, HELPER_APP)]
         subprocess.Popen(cmd, env=env)  # nosec B603 - fixed program, no shell
 
     # --- packets ---------------------------------------------------------

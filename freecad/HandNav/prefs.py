@@ -2,11 +2,13 @@
 """HandNav settings: one table of parameters, the preference pages built from it, the gesture guide."""
 import json
 import math
+import os
 
 import FreeCAD as App
 from PySide import QtCore, QtWidgets
 
 PARAMS = "User parameter:BaseApp/Preferences/Mod/HandNav"
+TRACKER_DIR = "~/Library/Application Support/HandNav"   # where the tracker's installer puts it
 
 # name: (type, default, label, help, minimum, maximum, step)
 SPEC = [
@@ -72,6 +74,9 @@ SPEC = [
     ]),
     ("Camera and window", [
         ("CameraName", "camera", "", "Camera", "Which camera to use."),
+        ("TrackerDir", "folder", "", "Tracker folder",
+         "Where the HandNav tracker is installed. Empty: %s.\n"
+         "HandNav starts the program it finds there. Applies the next time HandNav is switched on." % TRACKER_DIR),
         ("PauseInBackground", "bool", True, "Pause while FreeCAD is in the background",
          "The camera is switched off while you work in another application, which saves power,\n"
          "and gestures cannot move FreeCAD by accident."),
@@ -158,6 +163,11 @@ def put(name, value):
         p.SetString(name, str(value))
 
 
+def tracker_dir():
+    """Folder of the separately installed tracker."""
+    return os.path.abspath(os.path.expanduser(get("TrackerDir").strip() or TRACKER_DIR))
+
+
 def live_values():
     """The thresholds for a running tracker."""
     return {key: round(get(name), 4) for name, key in LIVE.items()}
@@ -217,6 +227,15 @@ class SettingsPage:
             w.setRange(lo, hi)
             w.setSingleStep(step)
             grid.addRow(label, w)
+        elif kind == "folder":
+            w = QtWidgets.QLineEdit()
+            w.setPlaceholderText(TRACKER_DIR)
+            browse = QtWidgets.QPushButton("Browse…")
+            browse.clicked.connect(lambda: self._browse(w))
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(w)
+            row.addWidget(browse)
+            grid.addRow(label, row)
         else:
             w = QtWidgets.QComboBox()
             grid.addRow(label, w)
@@ -226,12 +245,20 @@ class SettingsPage:
         w.setToolTip(text)
         self._widgets[name] = w
 
+    def _browse(self, edit):
+        start = os.path.expanduser(edit.text().strip() or TRACKER_DIR)
+        folder = QtWidgets.QFileDialog.getExistingDirectory(self.form, "Folder of the HandNav tracker", start)
+        if folder:
+            edit.setText(folder)
+
     def _set(self, name, value):
         w, kind = self._widgets[name], DEFAULTS[name][0]
         if kind == "bool":
             w.setChecked(value)
         elif kind == "float":
             w.setValue(value)
+        elif kind == "folder":
+            w.setText(value)
         else:
             self._fill_cameras([], value)
 
@@ -241,6 +268,8 @@ class SettingsPage:
             return w.isChecked()
         if kind == "float":
             return round(w.value(), 4)
+        if kind == "folder":
+            return w.text().strip()
         return w.currentData() or ""
 
     def _fill_cameras(self, names, current):

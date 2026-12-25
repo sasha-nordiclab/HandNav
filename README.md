@@ -2,9 +2,9 @@
 
 Navigate the FreeCAD 3D view with one hand in front of a webcam: orbit, roll, pan, zoom and standard views, without a 3D mouse.
 
-HandNav has two parts: this FreeCAD workbench, and a small **hand tracker** that watches the camera with [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker). The tracker is a separate program that you install once with one command.
+HandNav has two parts: this FreeCAD workbench, and a small **hand tracker** that watches the camera with [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker). The tracker is a separate program, [HandNav-Tracker](https://github.com/sasha-nordiclab/HandNav-Tracker), that you install yourself.
 
-**Platform:** macOS only. Developed and tested with FreeCAD 27.1 weekly on Apple Silicon. The workbench also passes its checks in the stable FreeCAD 26.3 with simulated gestures; live gestures there, other versions and Intel Macs are untested.
+**Platform:** macOS only. Tested with the stable FreeCAD 26.3 and with 27.1 weekly on Apple Silicon. Other versions and Intel Macs are untested.
 
 **State:** all the features below work. The gesture thresholds were set on synthetic hands and tried by very few people so far, so expect to adjust the sensitivity.
 
@@ -44,19 +44,10 @@ Raise fingers with the hand pointing up and hold still for about 0.3 s to get a 
 ## Install
 
 1. Install the HandNav addon: with the Addon Manager (add `https://github.com/sasha-nordiclab/HandNav`, branch `main`, as a custom repository), or copy this repository into FreeCAD's `Mod` folder as `HandNav`. Restart FreeCAD.
-2. Install the tracker. The HandNav panel shows the exact command, with a button to copy it; it is `tracker/install.sh` from the addon folder, run in Terminal:
+2. Download and install the tracker yourself from [HandNav-Tracker](https://github.com/sasha-nordiclab/HandNav-Tracker); its README has the instructions. It is a separate program and not part of this addon.
+3. If you did not put the tracker into its usual folder, `~/Library/Application Support/HandNav`, choose its folder in the HandNav settings ("Tracker folder").
 
-   ```bash
-   zsh path/to/Mod/HandNav/tracker/install.sh
-   ```
-
-The last step prepares the libraries and can take a minute. The tracker goes into `~/Library/Application Support/HandNav`. Its installer downloads and sets up:
-
-- a Python environment of its own with `mediapipe` and its dependencies from PyPI (about 300 MB). With [uv](https://docs.astral.sh/uv/) installed it uses Python 3.12, which uv downloads if needed; otherwise the `python3` on your `PATH`, 3.9 or newer (the one from Apple's Command Line Tools will do).
-- the hand landmark and face detection models (about 8 MB) from Google's MediaPipe model storage, checked against known SHA-256 sums. The face model only finds where a face is, to ignore hands that touch it; it recognises nobody.
-- HandNav Tracker, a tiny windowless helper app compiled from `tracker/helper.c`. This needs Apple's Command Line Tools (`xcode-select --install`). Without them the tracker runs in a Terminal window.
-
-The addon itself installs, downloads and compiles nothing. To remove the tracker: `zsh path/to/Mod/HandNav/tracker/install.sh --uninstall`.
+The addon installs, downloads and compiles nothing. It only starts the tracker it finds in that folder. An installed tracker of HandNav 0.13 keeps working.
 
 ## Use
 
@@ -89,19 +80,19 @@ The tracker analyses every camera frame only during a gesture. With a hand in vi
 ## Privacy
 
 - The camera is used only while HandNav is on. Pictures are analysed on your Mac, shown in the FreeCAD panel and never stored or sent anywhere by HandNav.
-- HandNav itself makes no network connections. Only the tracker's installer does, to PyPI (and, with uv, to its Python downloads) and to Google's model storage.
+- HandNav itself makes no network connections. Installing the tracker does; see its README.
 - The addon and the tracker talk over UDP on the loopback interface (127.0.0.1). Every packet, in both directions, carries a secret kept in a file that only you can read; others are ignored. This protects against stray packets and other users of the Mac, not against programs running under your own account.
 
 ## How it works
 
 ```
-camera → tracker/hand_tracker.py (MediaPipe, started by HandNavTracker.app)
+camera → hand_tracker.py of HandNav-Tracker (MediaPipe, started by HandNavTracker.app)
             │  UDP 127.0.0.1:47800: JSON motion and status packets + JPEG preview frames
             ▼
          freecad/HandNav/gui.py (inside FreeCAD) → camera of the active 3D view
 ```
 
-- `tracker/hand_tracker.py` classifies the hand, debounces changes, smooths the motion and sends it as differences.
+- `hand_tracker.py`, in the HandNav-Tracker repository, classifies the hand, debounces changes, smooths the motion and sends it as differences.
 - `freecad/HandNav/gui.py` applies the motion to the view camera. It never touches the document.
 - `freecad/HandNav/prefs.py` has the settings, the sliders and the gesture guide.
 - The tracker cannot run inside FreeCAD, because FreeCAD.app has no camera permission entry. `HandNavTracker.app` starts it as its child, so macOS asks for the camera on behalf of HandNav Tracker.
@@ -110,6 +101,7 @@ camera → tracker/hand_tracker.py (MediaPipe, started by HandNavTracker.app)
 ## Troubleshooting
 
 - **The panel shows a message instead of a picture.** It is the tracker's own status or error.
+- **"The HandNav tracker was not found".** Install it, or choose its folder in the settings, then switch HandNav off and on.
 - **"The tracker has not started".** Look at `~/Library/Application Support/HandNav/tracker.log`.
 - **macOS never asked about the camera.** Enable HandNav Tracker under System Settings → Privacy & Security → Camera.
 - **A Terminal window opens.** The helper app was not built: install the Command Line Tools and run the tracker's installer again. Or "Run the tracker in a Terminal window" is on.
@@ -130,8 +122,8 @@ python3 -m unittest discover -s tests
 ./install-dev.sh
 ```
 
-The tests cover the gesture logic, the link to FreeCAD and camera selection with synthetic hands; they need no camera, MediaPipe or OpenCV. `install-dev.sh` copies the addon into the newest FreeCAD's `Mod` folder and updates the tracker.
+The tests need no FreeCAD. `install-dev.sh` copies the addon into the newest FreeCAD's `Mod` folder. The gesture logic and its tests are in HandNav-Tracker.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). MediaPipe and the the models are separate works by Google under their own licences (Apache-2.0) and are not part of this repository.
+MIT, see [LICENSE](LICENSE). The tracker, MediaPipe and its models are separate and not part of this repository.

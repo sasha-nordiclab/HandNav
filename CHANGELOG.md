@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0 (2026-12-25)
+
+- The hand tracker and its installer are no longer part of the addon: they are a separate download, [HandNav-Tracker](https://github.com/sasha-nordiclab/HandNav-Tracker). A tracker that is already installed keeps working.
+- New setting "Tracker folder" for a tracker that is installed in another place.
+
 ## 0.13.1 (2026-12-25)
 
 - Documentation only: the workbench was checked in the stable FreeCAD 26.3 with simulated gestures. The tracker does not need to be installed again.
